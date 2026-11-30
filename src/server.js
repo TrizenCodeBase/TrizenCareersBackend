@@ -13,9 +13,12 @@ import userRoutes from './routes/users.js';
 import applicationRoutes from './routes/applications.js';
 import jobRoutes from './routes/jobs.js';
 import supportRoutes from './routes/support.js';
+import projectEnquiryRoutes from './routes/projectEnquiries.js';
+import emailAutomationRoutes from './routes/emailAutomation.js';
 import { seedJobsIfEmpty } from './scripts/seedJobs.js';
 import { logger } from './utils/logger.js';
 import { errorHandler } from './middleware/errorHandler.js';
+import { startEmailAutomationScheduler } from './services/emailAutomationScheduler.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -58,6 +61,7 @@ mongoose.connection.on('reconnected', () => {
 });
 
 connectDB();
+startEmailAutomationScheduler();
 
 // Security middleware
 app.use(helmet({
@@ -169,6 +173,8 @@ app.use('/api/v1/users', userRoutes);
 app.use('/api/v1/applications', applicationRoutes);
 app.use('/api/v1/jobs', jobRoutes);
 app.use('/api/v1/support', supportRoutes);
+app.use('/api/v1/project-enquiries', projectEnquiryRoutes);
+app.use('/api/v1/email-automation', emailAutomationRoutes);
 
 // Health check endpoint (process liveness). mongodb field is the real readiness signal.
 app.get('/api/health', (req, res) => {
@@ -233,6 +239,10 @@ app.get('/api/docs', (req, res) => {
         'PUT /api/v1/applications/:id/restore': 'Restore an application from the bin (admin only)',
         'PUT /api/v1/applications/:id/status': 'Update application status (admin only)',
         'GET /api/v1/applications/stats/overview': 'Get application statistics (admin only)'
+      },
+      projectEnquiries: {
+        'POST /api/v1/project-enquiries': 'Submit a project enquiry from the Trizen website',
+        'GET /api/v1/project-enquiries': 'List project enquiries (admin only)'
       }
     }
   });

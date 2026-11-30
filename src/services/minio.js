@@ -485,6 +485,7 @@ export async function uploadResume(buffer, objectName, contentType) {
           const url = getObjectUrl(bucket, objectName);
           return { url, key: objectName };
         }
+
         logger.error('MinIO putObject returned unparseable response; object not found on verify', {
           bucket,
           key: objectName,
@@ -577,3 +578,178 @@ export default {
   getResumeObjectUrl,
   extractKeyFromResumeLink,
 };
+
+const EMAIL_AUTOMATION_PREFIX = 'email-automation/';
+const EMAIL_AUTOMATION_BUCKET = () => (
+  process.env.MINIO_EMAIL_AUTOMATION_BUCKET
+  || process.env.MINIO_BUCKET_NAME
+  || 'careers-email-automation'
+).toLowerCase();
+
+function isMinioNetworkError(error) {
+  return ['UnknownEndpoint', 'NetworkingError', 'ENOTFOUND'].includes(error.code)
+    || (error.message && error.message.includes('Inaccessible host'));
+}
+
+async function withEmailAutomationClient(operation) {
+  const s3 = getS3Client();
+  if (!s3) throw new Error('MinIO is not configured.');
+
+  try {
+    return await operation(s3);
+  } catch (error) {
+    if (!isMinioNetworkError(error)) throw error;
+    const fallbackS3 = getPresignClient();
+    if (!fallbackS3 || fallbackS3 === s3) throw error;
+    return operation(fallbackS3);
+  }
+}
+
+async function putEmailAutomationObject(s3, params, bucket) {
+  try {
+    await s3.putObject(params).promise();
+  } catch (error) {
+    const bucketMissing = error.code === 'NoSuchBucket'
+      || error.code === 'NotFound'
+      || error.statusCode === 404;
+    if (!bucketMissing) throw error;
+
+    await createBucketIfNeeded(bucket);
+    await s3.putObject(params).promise();
+  }
+}
+
+export async function uploadEmailAutomationObject(buffer, key, contentType) {
+  if (!buffer || typeof buffer.length !== 'number') {
+    throw new Error('Invalid email automation file buffer.');
+  }
+  if (typeof key !== 'string' || !key.startsWith(EMAIL_AUTOMATION_PREFIX)) {
+    throw new Error('Invalid email automation object key.');
+  }
+
+  const bucket = EMAIL_AUTOMATION_BUCKET();
+  const s3 = getS3Client();
+  if (!s3) throw new Error('MinIO is not configured.');
+
+  const params = { Bucket: bucket, Key: key, Body: buffer, ContentType: contentType };
+  try {
+    await putEmailAutomationObject(s3, params, bucket);
+  } catch (error) {
+    if (!isMinioNetworkError(error)) throw error;
+    const fallbackS3 = getPresignClient();
+    if (!fallbackS3 || fallbackS3 === s3) throw error;
+    await putEmailAutomationObject(fallbackS3, params, bucket);
+  }
+
+  return { key };
+}
+
+export async function deleteEmailAutomationObject(key) {
+  if (typeof key !== 'string' || !key.startsWith(EMAIL_AUTOMATION_PREFIX)) {
+    throw new Error('Invalid email automation object key.');
+  }
+
+  const bucket = EMAIL_AUTOMATION_BUCKET();
+  await withEmailAutomationClient(s3 => (
+    s3.deleteObject({ Bucket: bucket, Key: key }).promise()
+  ));
+}
+
+export async function listEmailAutomationObjects(prefix) {
+  if (!prefix || !['csv/', 'attachments/'].includes(prefix)) {
+    throw new Error('Invalid email automation object prefix.');
+  }
+
+  const bucket = EMAIL_AUTOMATION_BUCKET();
+  const objects = [];
+  let continuationToken;
+  do {
+    const listPage = () => withEmailAutomationClient(s3 => s3.listObjectsV2({
+        Bucket: bucket,
+        Prefix: `${EMAIL_AUTOMATION_PREFIX}${prefix}`,
+        ContinuationToken: continuationToken,
+      }).promise());
+    let result;
+    try {
+      result = await listPage();
+    } catch (error) {
+      if (error.code !== 'NoSuchBucket') throw error;
+      await createBucketIfNeeded(bucket);
+      result = await listPage();
+    }
+
+    objects.push(...(result.Contents || []));
+    continuationToken = result.IsTruncated ? result.NextContinuationToken : undefined;
+  } while (continuationToken);
+
+  return objects;
+}
+
+export async function listRecipientCsvObjects() {
+  const bucket = EMAIL_AUTOMATION_BUCKET();
+  const objects = [];
+  let continuationToken;
+  do {
+    const listPage = () => withEmailAutomationClient(s3 => s3.listObjectsV2({
+      Bucket: bucket,
+      MaxKeys: 100,
+      ContinuationToken: continuationToken,
+    }).promise());
+    let result;
+    try {
+      result = await listPage();
+    } catch (error) {
+      if (error.code !== 'NoSuchBucket') throw error;
+      await createBucketIfNeeded(bucket);
+      result = await listPage();
+    }
+
+    objects.push(...(result.Contents || []));
+    continuationToken = result.IsTruncated ? result.NextContinuationToken : undefined;
+  } while (continuationToken);
+
+  return objects.filter(object => (
+    /\.csv$/i.test(object.Key)
+    && !object.Key.startsWith('/')
+    && !object.Key.split('/').includes('..')
+    && !object.Key.startsWith(`${EMAIL_AUTOMATION_PREFIX}attachments/`)
+  ));
+}
+
+export async function getRecipientCsvObject(key) {
+  if (
+    typeof key !== 'string'
+    || !/\.csv$/i.test(key)
+    || key.startsWith('/')
+    || key.split('/').includes('..')
+    || key.startsWith(`${EMAIL_AUTOMATION_PREFIX}attachments/`)
+  ) {
+    throw new Error('Invalid recipient CSV object key.');
+  }
+
+  const bucket = EMAIL_AUTOMATION_BUCKET();
+  const result = await withEmailAutomationClient(s3 => (
+    s3.getObject({ Bucket: bucket, Key: key }).promise()
+  ));
+  return {
+    body: Buffer.from(result.Body),
+    contentType: result.ContentType || 'text/csv',
+    contentLength: result.ContentLength || result.Body.length,
+  };
+}
+
+export async function getEmailAutomationObject(key) {
+  if (typeof key !== 'string' || !key.startsWith(EMAIL_AUTOMATION_PREFIX)) {
+    throw new Error('Invalid email automation object key.');
+  }
+
+  const bucket = EMAIL_AUTOMATION_BUCKET();
+  const result = await withEmailAutomationClient(s3 => (
+    s3.getObject({ Bucket: bucket, Key: key }).promise()
+  ));
+  return {
+    body: Buffer.from(result.Body),
+    contentType: result.ContentType || 'application/octet-stream',
+    contentLength: result.ContentLength || result.Body.length,
+  };
+}

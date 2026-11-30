@@ -12,12 +12,21 @@ A Node.js backend API for the Trizen Careers website with user authentication us
 - Rate limiting
 - CORS support
 - MongoDB integration
+- Scheduled bulk email automation with persisted delivery reports
 
 ## Prerequisites
 
 - Node.js (v18 or higher)
 - MongoDB cluster URL
 - npm or yarn
+
+## Scheduled bulk email
+
+Administrators can save recipient CSVs with a list name and optional branch or college labels, then search those lists when creating an automation. Each automation can run on any one or more selected weekdays at one or more administrator-local send times, with either a shared template or a CSV-specific template. The backend stores run history and emails a delivery summary to active Careers Admin accounts. Failed recipients are reported and are not retried automatically.
+
+The automation files use a separate private MinIO bucket, `careers-email-automation` by default. Set `MINIO_EMAIL_AUTOMATION_BUCKET` (or `MINIO_BUCKET_NAME`) to override the bucket name. The MinIO credentials must be able to create that bucket or access it if it already exists. Keep the careers backend running for scheduled sends; missed schedules during downtime are not replayed.
+
+Recipient CSVs must include an `email` column and contain no more than 5,000 rows.
 
 ## Installation
 
@@ -193,3 +202,4 @@ npm run lint
 | `ALLOWED_ORIGINS` | CORS allowed origins | localhost:3000,8080 |
 | `API_VERSION` | API version | v1 |
 | `API_PREFIX` | API prefix | /api |
+| `MINIO_EMAIL_AUTOMATION_BUCKET` / `MINIO_BUCKET_NAME` | Private MinIO bucket for scheduled-email files | careers-email-automation |
