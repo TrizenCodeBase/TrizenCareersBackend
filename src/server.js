@@ -15,6 +15,7 @@ import jobRoutes from './routes/jobs.js';
 import supportRoutes from './routes/support.js';
 import projectEnquiryRoutes from './routes/projectEnquiries.js';
 import emailAutomationRoutes from './routes/emailAutomation.js';
+import emailCampaignHistoryRoutes from './routes/emailCampaignHistory.js';
 import { seedJobsIfEmpty } from './scripts/seedJobs.js';
 import { logger } from './utils/logger.js';
 import { errorHandler } from './middleware/errorHandler.js';
@@ -175,6 +176,7 @@ app.use('/api/v1/jobs', jobRoutes);
 app.use('/api/v1/support', supportRoutes);
 app.use('/api/v1/project-enquiries', projectEnquiryRoutes);
 app.use('/api/v1/email-automation', emailAutomationRoutes);
+app.use('/api/v1/email-campaign-history', emailCampaignHistoryRoutes);
 
 // Health check endpoint (process liveness). mongodb field is the real readiness signal.
 app.get('/api/health', (req, res) => {
@@ -243,6 +245,10 @@ app.get('/api/docs', (req, res) => {
       projectEnquiries: {
         'POST /api/v1/project-enquiries': 'Submit a project enquiry from the Trizen website',
         'GET /api/v1/project-enquiries': 'List project enquiries (admin only)'
+      },
+      emailCampaignHistory: {
+        'GET /api/v1/email-campaign-history': 'List the 50 most recent manual email campaigns (admin only)',
+        'POST /api/v1/email-campaign-history': 'Save a manual email campaign result (admin only)'
       }
     }
   });
